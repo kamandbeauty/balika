@@ -28,7 +28,7 @@ class Bale_Order_Notifier_Daily_Delivery {
         $record=self::record($day);
         if (!$record) {
             $targets=self::destinations();
-            if (!$targets) return false;
+            if (!$targets) return true; // No configured recipients: do not block future reporting periods.
             $record=['day'=>$day,'created'=>time(),'targets'=>$targets,'text'=>$text===null?'گزارش روز کامل '.$day."\n".Bale_Order_Notifier_Reports::range_report($bounds):$text];
             update_option(self::key($day),$record,false);
             if (get_option(self::key($day))!==$record) return false;
@@ -81,7 +81,7 @@ class Bale_Order_Notifier_Daily_Delivery {
         $pattern=$wpdb->esc_like('bon_daily_record_').'%';
         $records=$wpdb->get_results($wpdb->prepare("SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s ORDER BY option_name DESC LIMIT 20 OFFSET %d",$pattern,($page-1)*20));
         $total=(int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE %s",$pattern));
-        echo '<div class="wrap" dir="rtl"><h1>سابقه سابقه گزارش‌ها</h1><p>هر گزارش با متن و گیرندگان زمان ساخت نگهداری می‌شود. پذیرش API به معنی خوانده‌شدن نیست. پس از پنج تلاش ناموفق، تلاش مجدد دستی لازم است.</p><p>سابقه گزارش‌ها از پاک‌سازی ۳۰ روزه صف مستثنا هستند تا حذف سابقه باعث ارسال دوباره نشود. سوابق فعلاً تا حذف اختیاری داده‌های افزونه نگهداری می‌شوند.</p>';
+        echo '<div class="wrap" dir="rtl"><h1>سابقه گزارش‌ها</h1><p>هر گزارش با متن و گیرندگان زمان ساخت نگهداری می‌شود. پذیرش API به معنی خوانده‌شدن نیست. پس از پنج تلاش ناموفق، تلاش مجدد دستی لازم است.</p><p>سابقه گزارش‌ها از پاک‌سازی ۳۰ روزه صف مستثنا هستند تا حذف سابقه باعث ارسال دوباره نشود. سوابق فعلاً تا حذف اختیاری داده‌های افزونه نگهداری می‌شوند.</p>';
         $pending=get_option('bon_closed_day_pending','');
         if (is_string($pending) && preg_match('/^\d{4}-\d{2}-\d{2}$/D',$pending)) echo '<p>روز بعدی در انتظار آماده‌سازی/تکمیل صف: '.esc_html($pending).'</p>';
         if (!self::destinations()) echo '<p class="notice notice-warning">هیچ مقصدی برای گزارش تنظیم نشده است؛ شناسه مدیر را در اتصال بله ثبت کنید.</p>';
