@@ -69,7 +69,7 @@ class Bale_Order_Notifier_Commerce {
         $categories = [];
         $terms = get_terms(['taxonomy'=>'product_cat', 'hide_empty'=>true, 'number'=>100]);
         if (!is_wp_error($terms)) foreach ($terms as $term) $categories[] = ['id'=>$term->term_id, 'name'=>$term->name];
-        $response = new WP_REST_Response(['products'=>$products, 'categories'=>$categories, 'page'=>$page, 'pages'=>(int) $result->max_num_pages]);
+        $response = new WP_REST_Response(['products'=>$products, 'categories'=>$categories, 'page'=>$page, 'pages'=>min(500, (int) $result->max_num_pages)]);
         $response->header('Cache-Control', 'no-store');
         return $response;
     }
@@ -184,7 +184,7 @@ class Bale_Order_Notifier_Commerce {
                 $code = wc_format_coupon_code(wp_unslash($_POST['coupon'] ?? ''));
                 if (!$code || strlen($code) > 100 || !$cart->apply_coupon($code)) throw new RuntimeException('کد تخفیف معتبر یا قابل استفاده نیست.');
             } elseif ($op === 'remove_coupon') {
-                $cart->remove_coupon(wc_format_coupon_code(wp_unslash($_POST['coupon'] ?? '')));
+                if (!$cart->remove_coupon(wc_format_coupon_code(wp_unslash($_POST['coupon'] ?? '')))) throw new RuntimeException('حذف کد تخفیف انجام نشد.');
             } else { throw new RuntimeException('عملیات نامعتبر است.'); }
             $cart->calculate_totals();
             WC()->session->save_data();
