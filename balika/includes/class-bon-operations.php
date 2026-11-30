@@ -73,7 +73,7 @@ class Bale_Order_Notifier_Operations {
         $failed = [];
         foreach ($rows as $id => $row) {
             if (!is_array($row)) continue;
-            if (is_scalar($row['code']??null) && trim((string)$row['code'])==='') continue;
+            if (is_scalar($row['code']??null) && trim((string)$row['code'])==='' && ($row['courier']??'')!=='پیک موتوری') continue;
             if (!isset($row['code'])) continue;
             if (!is_string($row['input_hash']??null) || !preg_match('/^[a-f0-9]{64}$/D',$row['input_hash'])) { $results[]='#'.absint($id).': فرم قدیمی یا ناقص است؛ صفحه را تازه کنید.';continue; }
             if (hash_equals($row['input_hash'],self::tracking_input_hash($row))) continue;
@@ -89,6 +89,13 @@ class Bale_Order_Notifier_Operations {
         }
         set_transient('bon_tracking_failed_'.get_current_user_id(),$failed,10 * MINUTE_IN_SECONDS);
         $this->finish($results ?: ['کد جدید یا اطلاعات تغییریافته‌ای وارد نشده بود؛ هیچ تغییری انجام نشد.'], 'balika-tracking');
+    }
+    private static function courier_select($name,$value) {
+        $methods=Bale_Order_Notifier_Tracking::couriers();
+        if ($value!=='' && !in_array($value,$methods,true)) $methods[]=$value;
+        $html='<select name="'.esc_attr($name).'" aria-label="روش ارسال"><option value="">انتخاب روش ارسال</option>';
+        foreach ($methods as $method) $html.='<option value="'.esc_attr($method).'" '.selected($value,$method,false).'>'.esc_html($method).'</option>';
+        return $html.'</select>';
     }
     private function form_start($action) {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
@@ -135,15 +142,15 @@ class Bale_Order_Notifier_Operations {
         wp_enqueue_script('bon-tracking-admin',BON_PLUGIN_URL.'assets/js/tracking-admin.js',[],BON_VERSION,true);
         echo '<div class="wrap bon-operations" dir="rtl"><h1>ثبت گروهی کد رهگیری</h1>';
         $this->notices();
-        echo '<p>«دسته سفارش» در این صفحه یعنی وضعیت سفارش، نه دسته‌بندی محصول. کدهای خالی ذخیره نمی‌شوند. تغییر وضعیت ممکن است ایمیل‌ها و عملیات استاندارد ووکامرس را هم اجرا کند.</p><div class="bon-card">';
+        echo '<p>«دسته سفارش» در این صفحه یعنی وضعیت سفارش، نه دسته‌بندی محصول. پست و تیپاکس به کد رهگیری نیاز دارند؛ پیک موتوری بدون کد قابل ثبت است. تغییر وضعیت ممکن است ایمیل‌ها و عملیات استاندارد ووکامرس را هم اجرا کند.</p><div class="bon-card">';
         $this->form_start('tracking_settings');
         echo '<h2>سفارش‌های قابل نمایش</h2>';
         foreach ($statuses as $key => $label) echo '<label style="display:inline-block;margin:8px"><input type="checkbox" name="sources[]" value="' . esc_attr($key) . '" ' . checked(in_array($key, $config['sources'], true), true, false) . '> ' . esc_html($label) . '</label>';
         echo '<p><label>پس از ثبت کد رهگیری: <select name="target"><option value="">وضعیت تغییر نکند</option>';
         foreach ($statuses as $key => $label) echo '<option value="' . esc_attr($key) . '" ' . selected($config['target'], $key, false) . '>' . esc_html($label) . '</option>';
-        echo '</select></label></p><p><label>نام پیش‌فرض شرکت حمل <input name="courier" value="' . esc_attr($config['courier'] ?? 'پست') . '"></label></p>';
+        echo '</select></label></p><p><label>نام پیش‌فرض شرکت حمل ' . self::courier_select('courier',$config['courier'] ?? 'پست پیشتاز') . '</label></p>';
         submit_button('ذخیره تنظیمات نمایش و مقصد');
-        echo '</form></div><div class="bon-card"><h2>ورود کدها</h2><p>بدون تیک‌زدن: فقط ردیف‌های دارای کد که اطلاعاتشان را وارد یا تغییر داده‌اید ثبت می‌شوند. ردیف خالی و اطلاعات دست‌نخورده تغییری نمی‌کنند. مقصد فعلی: <strong>' . esc_html($statuses[$config['target']] ?? 'بدون تغییر وضعیت') . '</strong>. هر صفحه حداکثر ۲۰ سفارش.</p>';
+        echo '</form></div><div class="bon-card"><h2>ورود کدها</h2><p>بدون تیک‌زدن: فقط ردیف‌های تغییریافته دارای کد یا پیک موتوری ثبت می‌شوند. ردیف خالی و اطلاعات دست‌نخورده تغییری نمی‌کنند. مقصد فعلی: <strong>' . esc_html($statuses[$config['target']] ?? 'بدون تغییر وضعیت') . '</strong>. هر صفحه حداکثر ۲۰ سفارش.</p>';
         $processing_url=add_query_arg(array_merge($filters,['order_status'=>'processing','paged'=>1]),admin_url('admin.php?page=balika-tracking'));
         $configured_url=add_query_arg(array_merge($filters,['order_status'=>'','paged'=>1]),admin_url('admin.php?page=balika-tracking'));
         echo '<p><a class="button '.($filters['order_status']==='processing'?'button-primary':'').'" href="'.esc_url($processing_url).'">سفارش‌های در حال انجام</a> <a class="button" href="'.esc_url($configured_url).'">وضعیت‌های تنظیم‌شده</a></p>';
@@ -177,8 +184,8 @@ class Bale_Order_Notifier_Operations {
             echo '<tr><td><input type="hidden" name="'.esc_attr($prefix.'[input_hash]').'" value="'.esc_attr($input_hash).'"><a href="' . esc_url($order->get_edit_order_url()) . '">#' . esc_html($order->get_order_number()) . '</a><br>' . esc_html($order->get_formatted_billing_full_name()) . '<br>' . esc_html($order->get_billing_phone()) . '</td><td>' . esc_html(wc_get_order_status_name($order->get_status())) . '<br>' . (!empty(Bale_Order_Notifier_Customer_Store::get_links_for_order($order->get_id())) ? 'متصل به بله' : '⚠ متصل نیست') . '</td>';
             echo '<td><input type="hidden" name="' . esc_attr($prefix . '[snapshot]') . '" value="' . esc_attr(Bale_Order_Notifier_Tracking::fingerprint($order)) . '"><input type="text" dir="ltr" maxlength="100" name="' . esc_attr($prefix . '[code]') . '" value="' . esc_attr($display_code) . '" aria-label="کد رهگیری سفارش ' . esc_attr($id) . '">';
             if ($draft) echo '<p class="notice notice-error">'.esc_html($draft['error']).'</p>';
-            if ($old !== '') echo '<br><label><input type="checkbox" name="' . esc_attr($prefix . '[replace]') . '" value="1"> اجازه جایگزینی اطلاعات قبلی</label>';
-            echo '</td><td><input name="' . esc_attr($prefix . '[courier]') . '" value="' . esc_attr($display_courier) . '" aria-label="شرکت حمل"><br><input type="url" dir="ltr" name="' . esc_attr($prefix . '[url]') . '" value="' . esc_attr($display_url) . '" placeholder="https://…" aria-label="لینک رهگیری"></td></tr>';
+            if ($old !== '' || $order->get_meta('_bon_courier_name')==='پیک موتوری') echo '<br><label><input type="checkbox" name="' . esc_attr($prefix . '[replace]') . '" value="1"> اجازه جایگزینی اطلاعات قبلی</label>';
+            echo '</td><td>' . self::courier_select($prefix.'[courier]',$display_courier) . '<br><input type="url" dir="ltr" name="' . esc_attr($prefix . '[url]') . '" value="' . esc_attr($display_url) . '" placeholder="https://…" aria-label="لینک رهگیری"></td></tr>';
         }
         if (!$result->orders) echo '<tr><td colspan="4">سفارشی با وضعیت‌های انتخاب‌شده وجود ندارد.</td></tr>';
         echo '</tbody></table>';
