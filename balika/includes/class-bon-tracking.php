@@ -32,14 +32,15 @@ class Bale_Order_Notifier_Tracking {
         }
         if ( ! empty(self::$active[$order_id]) ) return new WP_Error('busy', 'ثبت رهگیری در حال انجام است.');
         $code = self::normalize_code( $fields['code'] ?? '' );
-        if ( ! preg_match('/^[A-Za-z0-9][A-Za-z0-9\-]{2,99}$/D', $code) ) {
+        $courier = sanitize_text_field( $fields['courier'] ?? '' );
+        if ( $courier !== 'پیک موتوری' && ! preg_match('/^[A-Za-z0-9][A-Za-z0-9\-]{2,99}$/D', $code) ) {
             return new WP_Error('invalid_code', 'کد رهگیری باید ۳ تا ۱۰۰ نویسه، شامل عدد، حروف انگلیسی یا خط تیره باشد؛ هیچ تغییری انجام نشد.');
         }
         $statuses = wc_get_order_statuses();
         if ( $target !== '' && ! isset($statuses['wc-' . $target]) ) {
             return new WP_Error('invalid_status', 'وضعیت مقصد نامعتبر است.');
         }
-        $courier = sanitize_text_field( $fields['courier'] ?? '' );
+        if ($courier==='پیک موتوری' && $code!=='' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9\-]{2,99}$/D',$code)) return new WP_Error('invalid_code','کد واردشده معتبر نیست.');
         $raw_url = trim( (string) ( $fields['url'] ?? '' ) );
         if (in_array($courier,self::couriers(),true)) $raw_url=self::tracking_url($courier,$code);
         $url = esc_url_raw( $raw_url, ['http', 'https'] );
@@ -60,7 +61,7 @@ class Bale_Order_Notifier_Tracking {
             if ( $expected !== '' && ! hash_equals(self::fingerprint($order), $expected) ) return new WP_Error('stale', 'سفارش پس از بازشدن صفحه تغییر کرده است؛ صفحه را تازه کنید.');
             $old = (string) $order->get_meta('_bon_tracking_code');
             $changed = $old !== $code || (string) $order->get_meta('_bon_courier_name') !== $courier || (string) $order->get_meta('_bon_tracking_url') !== $url;
-            if ( $old !== '' && $changed && ! $replace ) return new WP_Error('exists', 'کد قبلی موجود است؛ برای جایگزینی تأیید صریح لازم است.');
+            if ( ($old !== '' || $order->get_meta('_bon_courier_name')==='پیک موتوری') && $changed && ! $replace ) return new WP_Error('exists', 'کد قبلی موجود است؛ برای جایگزینی تأیید صریح لازم است.');
             if ( ! $changed && ( $target === '' || $order->get_status() === $target ) ) {
                 return self::notify($order);
             }
