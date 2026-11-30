@@ -18,6 +18,13 @@ class Bale_Order_Notifier_Tracking {
         ) ) );
     }
 
+    public static function couriers() { return ['پست پیشتاز','تیپاکس','پیک موتوری']; }
+    public static function tracking_url($courier,$code) {
+        if ($courier==='پست پیشتاز') return 'https://tracking.post.ir/?id='.rawurlencode($code);
+        if ($courier==='تیپاکس') return 'https://tipaxco.com/tracking';
+        return '';
+    }
+
     /** Never changes an order for an empty/invalid code or stale browser snapshot. */
     public static function save( $order_id, $fields, $target = '', $sources = [], $expected = '', $replace = false ) {
         if ( ! current_user_can('manage_woocommerce') && ! current_user_can('edit_shop_orders') ) {
@@ -34,6 +41,7 @@ class Bale_Order_Notifier_Tracking {
         }
         $courier = sanitize_text_field( $fields['courier'] ?? '' );
         $raw_url = trim( (string) ( $fields['url'] ?? '' ) );
+        if (in_array($courier,self::couriers(),true)) $raw_url=self::tracking_url($courier,$code);
         $url = esc_url_raw( $raw_url, ['http', 'https'] );
         if ( $raw_url !== '' && ( ! $url || ! wp_http_validate_url($url) ) ) {
             return new WP_Error('invalid_url', 'آدرس رهگیری باید یک نشانی عمومی معتبر http یا https باشد.');
