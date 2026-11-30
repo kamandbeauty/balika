@@ -320,7 +320,7 @@ class Bale_Order_Notifier_Customer_Hooks {
         ?>
         <p>
             <label for="bon_courier_name"><?php esc_html_e( 'نام شرکت پستی/باربری', 'balika' ); ?></label>
-            <input type="text" id="bon_courier_name" name="bon_courier_name" class="widefat" value="<?php echo esc_attr( $courier_name ); ?>" placeholder="مثلاً پست پیشتاز">
+            <select id="bon_courier_name" name="bon_courier_name" class="widefat"><option value="">انتخاب روش ارسال</option><?php foreach (Bale_Order_Notifier_Tracking::couriers() as $method) : ?><option value="<?php echo esc_attr($method); ?>" <?php selected($courier_name,$method); ?>><?php echo esc_html($method); ?></option><?php endforeach; if ($courier_name && !in_array($courier_name,Bale_Order_Notifier_Tracking::couriers(),true)) : ?><option selected value="<?php echo esc_attr($courier_name); ?>"><?php echo esc_html($courier_name); ?></option><?php endif; ?></select>
         </p>
         <p>
             <label for="bon_tracking_code"><?php esc_html_e( 'کد رهگیری', 'balika' ); ?></label>
