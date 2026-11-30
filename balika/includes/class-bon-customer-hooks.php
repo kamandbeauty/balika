@@ -350,7 +350,8 @@ class Bale_Order_Notifier_Customer_Hooks {
             return;
         }
 
-        if ( !is_scalar($_POST['bon_tracking_code'] ?? null) || trim((string) $_POST['bon_tracking_code']) === '' ) return;
+        if (!is_scalar($_POST['bon_tracking_code'] ?? null) || !is_scalar($_POST['bon_courier_name'] ?? null)) return;
+        if (trim((string)$_POST['bon_tracking_code'])==='' && $_POST['bon_courier_name']!=='پیک موتوری') return;
         static $saving = false;
         if ($saving) return;
         $saving = true;
@@ -424,7 +425,7 @@ class Bale_Order_Notifier_Customer_Hooks {
             '{order_items}'       => trim( $items_text ) ?: '-',
             '{order_status}'      => wc_get_order_status_name( $order->get_status() ),
             '{payment_url}'      => $order->needs_payment() ? $order->get_checkout_payment_url() : '',
-            '{tracking_code}'     => $tracking_code ?: '-',
+            '{tracking_code}'     => $tracking_code ?: ($courier==='پیک موتوری' ? 'نیازی به کد رهگیری نیست' : '-'),
             '{courier_name}'      => $courier,
             '{tracking_url_line}' => $tracking_url ? ( '🔗 لینک رهگیری: ' . $tracking_url . "\n" ) : '',
         ];
