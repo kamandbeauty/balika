@@ -15,6 +15,9 @@ class Bale_Order_Notifier_API {
     private $platform;
     private $last_error = '';
 
+    private $delivery_uncertain = false;
+    public function delivery_uncertain() { return $this->delivery_uncertain; }
+
     public function get_last_error() { return $this->last_error; }
 
     public function __construct( $platform = 'bale', $token = null ) {
@@ -33,6 +36,7 @@ class Bale_Order_Notifier_API {
     private function request( $method, $params = [], $queue_on_fail = false, $order_id = 0, $message_type = '' ) {
         if ( $this->platform !== 'bale' ) return false;
         $this->last_error = '';
+        $this->delivery_uncertain = false;
         if ($method==='sendMessage' && !bon_get_option('bale_enabled',true)) { $this->last_error='ارسال بله در تنظیمات غیرفعال است.'; return false; }
         if ( empty( $this->token ) ) {
             $this->last_error = 'توکن بات تنظیم نشده است.';
@@ -44,15 +48,17 @@ class Bale_Order_Notifier_API {
 
         $response = wp_remote_post( $url, [
             'timeout' => 15,
+            'redirection' => 0,
             'body'    => $params,
         ] );
 
         if ( is_wp_error( $response ) ) {
-            $err = $response->get_error_message();
+            $this->delivery_uncertain = $method === 'sendMessage';
+            $err = 'نتیجه درخواست مشخص نیست.';
             $this->last_error = 'خطای اتصال به بله؛ لاگ‌ها را بررسی کنید.';
             Bale_Order_Notifier_Logger::log( 'error', $this->platform_label() . ' - خطای اتصال: ' . $err );
             if ( $queue_on_fail ) {
-                return Bale_Order_Notifier_Queue::enqueue( $this->platform, $method, $params, $order_id, $message_type ) ? [ 'queued' => true ] : false;
+                return Bale_Order_Notifier_Queue::enqueue( $this->platform, $method, $params, $order_id, $message_type, $this->delivery_uncertain ? 'uncertain' : 'pending' ) ? [ 'queued' => true ] : false;
             }
             return false;
         }
@@ -61,11 +67,14 @@ class Bale_Order_Notifier_API {
         $body = json_decode( wp_remote_retrieve_body( $response ), true );
 
         if ( $code !== 200 || empty( $body['ok'] ) ) {
+            $explicit_rejection = is_array($body) && ($body['ok'] ?? null) === false
+                && ($code === 200 || ($code >= 400 && $code < 500 && $code !== 408));
+            $this->delivery_uncertain = $method === 'sendMessage' && !$explicit_rejection;
             $desc = $body['description'] ?? 'پاسخ نامعتبر از سرور';
             $this->last_error = 'خطای API بله؛ HTTP ' . (int) $code;
             Bale_Order_Notifier_Logger::log( 'error', $this->platform_label() . " - خطای API ({$method}): {$desc}" );
             if ( $queue_on_fail ) {
-                return Bale_Order_Notifier_Queue::enqueue( $this->platform, $method, $params, $order_id, $message_type ) ? [ 'queued' => true ] : false;
+                return Bale_Order_Notifier_Queue::enqueue( $this->platform, $method, $params, $order_id, $message_type, $this->delivery_uncertain ? 'uncertain' : 'pending' ) ? [ 'queued' => true ] : false;
             }
             return false;
         }
@@ -114,6 +123,7 @@ class Bale_Order_Notifier_API {
     /** Explicit private-chat reply; never infer authority from arbitrary untyped messages. */
     public function send_reply($chat_id,$text,$buttons=[],$context=[]) {
         if ($this->platform!=='bale') return false;
+        $this->delivery_uncertain = false;
         $params=['chat_id'=>(string)$chat_id,'text'=>$text,'_bon_reply'=>[
             'version'=>1,'chat'=>(string)$chat_id,'expires'=>time()+900,
             'scope'=>$context['scope']??'public','orders'=>$context['orders']??[],
@@ -126,7 +136,7 @@ class Bale_Order_Notifier_API {
             $result=$this->send_message($chat_id,$text,$buttons,false);
             if ($result) return $result;
         }
-        return Bale_Order_Notifier_Queue::enqueue('bale','sendMessage',$params,0,'bot_reply')?['queued'=>true]:false;
+        return Bale_Order_Notifier_Queue::enqueue('bale','sendMessage',$params,0,'bot_reply',$this->delivery_uncertain ? 'uncertain' : 'pending')?['queued'=>true]:false;
     }
     public static function reply_allowed($params) {
         if (!bon_get_option('bale_enabled',true) || !is_array($params)) return false;
