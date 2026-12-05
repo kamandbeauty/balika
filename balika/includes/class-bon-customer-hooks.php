@@ -317,6 +317,7 @@ class Bale_Order_Notifier_Customer_Hooks {
         $tracking_url  = $order->get_meta( '_bon_tracking_url' );
 
         wp_nonce_field( 'bon_save_tracking', 'bon_tracking_nonce' );
+        echo '<input type="hidden" name="bon_tracking_snapshot" value="'.esc_attr(Bale_Order_Notifier_Tracking::fingerprint($order)).'">';
         ?>
         <p>
             <label for="bon_courier_name"><?php esc_html_e( 'نام شرکت پستی/باربری', 'balika' ); ?></label>
@@ -352,6 +353,8 @@ class Bale_Order_Notifier_Customer_Hooks {
 
         if (!is_scalar($_POST['bon_tracking_code'] ?? null) || !is_scalar($_POST['bon_courier_name'] ?? null)) return;
         if (trim((string)$_POST['bon_tracking_code'])==='' && $_POST['bon_courier_name']!=='پیک موتوری') return;
+        $snapshot = $_POST['bon_tracking_snapshot'] ?? '';
+        if (!is_string($snapshot) || !preg_match('/^[a-f0-9]{64}$/D',$snapshot)) return;
         static $saving = false;
         if ($saving) return;
         $saving = true;
@@ -360,7 +363,7 @@ class Bale_Order_Notifier_Customer_Hooks {
             'code' => wp_unslash( $_POST['bon_tracking_code'] ?? '' ),
             'courier' => wp_unslash( $_POST['bon_courier_name'] ?? '' ),
             'url' => wp_unslash( $_POST['bon_tracking_url'] ?? '' ),
-        ], '', [], '', true );
+        ], '', [], $snapshot, true );
         if ( is_wp_error( $result ) ) Bale_Order_Notifier_Logger::log( 'error', $result->get_error_message() );
         } finally { $saving = false; }
     }
