@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: بالیکا | Balika Bale Notify
+ * Plugin Name: بالیکا نسخه تجاری | Balika Commercial
  * Plugin URI: https://javiiid.ir/
  * Description: اعلان سفارشات ووکامرس، گزارش فروش، و پیام‌رسانی مستقیم به مشتری در پیام‌رسان بله. | WooCommerce notifications for Bale Messenger
  * Version: 2.5.0-rc.2
@@ -69,7 +69,12 @@ function bon_load_includes() {
 /**
  * راه‌اندازی پلاگین
  */
+require_once BON_PLUGIN_DIR . 'includes/class-bon-license.php';
+Bale_Order_Notifier_License::register();
+register_activation_hook(BON_PLUGIN_FILE,[Bale_Order_Notifier_License::class,'activate']);
+
 function bon_init_plugin() {
+    if (!Bale_Order_Notifier_License::allowed()) return;
     if ( ! bon_check_woocommerce_active() ) {
         return;
     }
