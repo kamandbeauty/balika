@@ -25,8 +25,9 @@ class ContractDB {
 require __DIR__.'/../balika/includes/class-bon-api.php';
 require __DIR__.'/../balika/includes/class-bon-queue.php';
 $options=['bon_settings'=>['bale_bot_token'=>'synthetic','bale_enabled'=>true,'bale_chat_ids'=>['42']]];
-$wpdb=new ContractDB;$requests=[];$hook='';$response='network';$api=new Bale_Order_Notifier_API('bale');$worker=Bale_Order_Notifier_Queue::instance();$n=0;
+$wpdb=new ContractDB;$requests=[];$hook='';$response=rejection_response();$api=new Bale_Order_Notifier_API('bale');$worker=Bale_Order_Notifier_Queue::instance();$n=0;
 function check($ok,$text){global $n;if(!$ok){fwrite(STDERR,"FAIL: $text\n");exit(1);}echo "PASS: $text\n";$n++;}
+function rejection_response(){return ['code'=>429,'body'=>'{"ok":false}'];}
 function success_response(){return ['code'=>200,'body'=>json_encode(['ok'=>true,'result'=>['message_id'=>77]])];}
 $buttons=[[['text'=>'Panel','url'=>'https://example.test/panel']]];
 $r=$api->send_message('42','Manager report',$buttons,true,0,'admin_order');
@@ -39,7 +40,7 @@ check($requests[count($requests)-1]['reply_markup']===$requests[0]['reply_markup
 foreach ([['code'=>503,'body'=>'service unavailable'],['code'=>200,'body'=>'{"ok":false,"description":"failure"}'],['code'=>200,'body'=>'not-json']] as $failure) {
  $response=$failure;$r=$api->send_message('42','HTTP fallback',[],true,0,'admin_order');$id=$wpdb->seq;
  check(!empty($r['queued']) && $wpdb->rows[$id]->message_type==='admin_order','HTTP/API/malformed response preserves queue type');
- $response=success_response();$worker->process_queue();check($wpdb->rows[$id]->status==='sent','HTTP/API fallback can recover through actual worker');
+ $response=success_response();$worker->process_queue();check($wpdb->rows[$id]->status===($failure['body']==='{"ok":false,"description":"failure"}'?'sent':'uncertain'),'only explicit rejection can be retried');
 }
 foreach (['woocommerce_checkout_order_processed','woocommerce_store_api_checkout_order_processed','woocommerce_new_order','woocommerce_order_status_changed'] as $hook) {
  $before=count($requests);$r=$api->send_message('42','Transactional notice',[],true,0,'admin_order');$id=$wpdb->seq;
@@ -52,15 +53,15 @@ $wpdb->rows[$id]->status='paused';
 $api->send_message('42',str_repeat('x',3100),[],true,0,'admin_order');$id=$wpdb->seq;$worker->process_queue();
 check(json_decode($wpdb->rows[$id]->payload,true)['_bon_chunk']===1,'long typed message preserves chunk progress');
 $worker->process_queue();check($wpdb->rows[$id]->status==='sent','long typed message completes after final chunk');
-$response='network';$before=$wpdb->seq;$r=$api->send_message('42','worker attempt',[],false,0,'admin_order');
+$response=rejection_response();$before=$wpdb->seq;$r=$api->send_message('42','worker attempt',[],false,0,'admin_order');
 check($r===false && $wpdb->seq===$before,'queue_on_fail false cannot recursively enqueue');
 $wpdb->fail_insert=true;$r=$api->send_message('42','failed persistence',[],true,0,'admin_order');
 check($r===false,'failed fallback insertion is not reported as queued');$wpdb->fail_insert=false;
 $r=$api->send_message('42','No declared authority',[],true);$id=$wpdb->seq;$response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'untyped messages remain quarantined rather than silently promoted');
-$response='network';$api->send_message('42','Former manager',[],true,0,'admin_order');$id=$wpdb->seq;$options['bon_settings']['bale_chat_ids']=[];$response=success_response();$before=count($requests);$worker->process_queue();
+$response=rejection_response();$api->send_message('42','Former manager',[],true,0,'admin_order');$id=$wpdb->seq;$options['bon_settings']['bale_chat_ids']=[];$response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'preserving type does not bypass removed-destination protection');
-$options['bon_settings']['bale_chat_ids']=['42'];$response='network';
+$options['bon_settings']['bale_chat_ids']=['42'];$response=rejection_response();
 $api->send_message('42','Repeat network failure',[],true,0,'admin_order');$id=$wpdb->seq;$size=count($wpdb->rows);$worker->process_queue();
 check(count($wpdb->rows)===$size && $wpdb->rows[$id]->attempts===1 && $wpdb->rows[$id]->message_type==='admin_order','worker transport failure updates same typed row without recursive enqueue');
 $response=success_response();$worker->process_queue();check($wpdb->rows[$id]->status==='sent','same row completes after subsequent network recovery');
@@ -77,34 +78,34 @@ class Bale_Order_Notifier_Commerce {
 }
 function wc_get_order($id){return $id===123?(object)['id'=>123]:false;}
 function wc_get_product($id){return $id===10?(object)['id'=>10]:false;}
-$options['bon_settings']['bale_chat_ids']=['42'];$response='network';
+$options['bon_settings']['bale_chat_ids']=['42'];$response=rejection_response();
 $r=$api->send_reply('42','Public help',$buttons);$id=$wpdb->seq;$p=json_decode($wpdb->rows[$id]->payload,true);
 check(!empty($r['queued']) && $wpdb->rows[$id]->message_type==='bot_reply','fresh public reply enters typed queue on network failure');
 check($p['_bon_reply']['chat']==='42' && $p['_bon_reply']['expires']<=time()+900,'reply stores destination-bound fifteen-minute deadline');
 $response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='sent' && count($requests)===$before+1,'fresh typed reply recovers through actual worker');
 check(!isset($requests[count($requests)-1]['_bon_reply']),'reply authorization context is not sent to Bale');
-$response='network';$api->send_reply('42','Expiring');$id=$wpdb->seq;$p=json_decode($wpdb->rows[$id]->payload,true);$p['_bon_reply']['expires']=time()-1;$wpdb->rows[$id]->payload=json_encode($p);$response=success_response();$before=count($requests);$worker->process_queue();
+$response=rejection_response();$api->send_reply('42','Expiring');$id=$wpdb->seq;$p=json_decode($wpdb->rows[$id]->payload,true);$p['_bon_reply']['expires']=time()-1;$wpdb->rows[$id]->payload=json_encode($p);$response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'expired reply cannot deliver');
 Bale_Order_Notifier_Queue::retry_failed();$wpdb->rows[$id]->status='pending';$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'resetting queue status does not bypass reply expiry');
-$response='network';$options['bon_settings']['bale_admin_user_ids']=['42'];$options['bon_settings']['bale_chat_ids']=[];
+$response=rejection_response();$options['bon_settings']['bale_admin_user_ids']=['42'];$options['bon_settings']['bale_chat_ids']=[];
 $api->send_reply('42','Private admin report',[],['scope'=>'admin']);$id=$wpdb->seq;
 check($wpdb->rows[$id]->message_type==='bot_reply','authorized command actor can receive private requested report without broadcast membership');
 $options['bon_settings']['bale_admin_user_ids']=[];$response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'revoked admin cannot receive delayed requested report');
-Bale_Order_Notifier_Customer_Store::$hash=str_repeat('a',64);$response='network';
+Bale_Order_Notifier_Customer_Store::$hash=str_repeat('a',64);$response=rejection_response();
 $api->send_reply('42','Order list',[],['scope'=>'orders','orders'=>[123=>str_repeat('a',64)]]);$id=$wpdb->seq;
 Bale_Order_Notifier_Customer_Store::$allowed=false;$response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'disconnected customer cannot receive delayed order list');
-Bale_Order_Notifier_Customer_Store::$allowed=true;$response='network';
+Bale_Order_Notifier_Customer_Store::$allowed=true;$response=rejection_response();
 $api->send_reply('42','Old owner list',[],['scope'=>'orders','orders'=>[123=>str_repeat('a',64)]]);$id=$wpdb->seq;
 Bale_Order_Notifier_Customer_Store::$hash=str_repeat('b',64);$response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'owner change invalidates delayed order reply even if chat reconnects');
-$response='network';$api->send_reply('42','Catalog',[],['scope'=>'catalog','products'=>[10]]);$id=$wpdb->seq;
+$response=rejection_response();$api->send_reply('42','Catalog',[],['scope'=>'catalog','products'=>[10]]);$id=$wpdb->seq;
 Bale_Order_Notifier_Commerce::$public=false;$response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'newly private product blocks stale catalog reply');
-Bale_Order_Notifier_Commerce::$public=true;$response='network';$api->send_reply('42','Catalog',[],['scope'=>'catalog','products'=>[10]]);$id=$wpdb->seq;
+Bale_Order_Notifier_Commerce::$public=true;$response=rejection_response();$api->send_reply('42','Catalog',[],['scope'=>'catalog','products'=>[10]]);$id=$wpdb->seq;
 Bale_Order_Notifier_Commerce::$enabled=false;$response=success_response();$before=count($requests);$worker->process_queue();
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'disabled bot catalog blocks delayed catalog reply');
 $before=$wpdb->seq;check($api->send_reply('-123','Private reply')===false && $wpdb->seq===$before,'group destination cannot use private retry context');
@@ -117,4 +118,10 @@ $p=json_decode($wpdb->rows[$id]->payload,true);$p['_bon_reply']['expires']=time(
 check($wpdb->rows[$id]->status==='paused' && count($requests)===$before,'expiry between chunks prevents remaining text delivery');
 $p['_bon_reply']['expires']=time()+900;$p['chat_id']='43';check(!Bale_Order_Notifier_API::reply_allowed($p),'changed destination cannot reuse original reply context');
 $p['chat_id']='42';$p['_bon_reply']['expires']=time()+1800;check(!Bale_Order_Notifier_API::reply_allowed($p),'unbounded future deadline rejected');
+$response='network';
+$api->send_message('42','Ambiguous direct delivery',[],true,0,'admin_order');
+$id=$wpdb->seq;
+check($wpdb->rows[$id]->status==='uncertain','transport timeout is recorded without automatic retry');
+$before=count($requests);$worker->process_queue();
+check(count($requests)===$before,'worker does not replay uncertain transport outcome');
 echo "$n checks passed\n";
