@@ -49,7 +49,14 @@ class Bale_Order_Notifier_Admin_Link {
         }
         $token=get_user_meta($uid,$option,true);$key=self::key((string)$token);
         global $wpdb;$lock='bon_pair_'.md5($wpdb->prefix.$key);
-        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)',$lock))) return;
+        $settings_lock='bon_admin_settings_'.md5($wpdb->prefix);
+        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 2)',$settings_lock))) {
+            add_settings_error('bon_messages','pair','تنظیمات در حال ذخیره است؛ دوباره تلاش کنید.','error');return;
+        }
+        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)',$lock))) {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$settings_lock));
+            add_settings_error('bon_messages','pair','اتصال در حال پردازش است؛ دوباره تلاش کنید.','error');return;
+        }
         try {
             $request=get_transient($key);
             if (!self::request_is_current($request,$token) || (int)$request['user']!==$uid || empty($request['chat']) || ($post['pair_chat']??'')!==$request['chat'] || empty($post['confirm_pair'])) { add_settings_error('bon_messages','pair','درخواست منقضی، تغییرکرده یا تأیید نشده است.','error');return; }
@@ -59,7 +66,10 @@ class Bale_Order_Notifier_Admin_Link {
             if (get_option('bon_settings',[])!==$options) { add_settings_error('bon_messages','pair','ذخیره اتصال ناموفق بود.','error');return; }
             delete_transient($key);delete_user_meta($uid,$option);
             add_settings_error('bon_messages','pair','حساب بله به مدیران مجاز و گیرندگان گزارش اضافه شد. در ربات /reports را بفرستید.','success');
-        } finally { $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock)); }
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$settings_lock));
+        }
     }
     public static function render() {
         echo '<div class="bon-card"><h2>اتصال آسان حساب بله مدیر</h2><p>بدون واردکردن Chat ID: لینک را باز کنید، در ربات شروع را بزنید، سپس به این صفحه برگردید و حساب خود را تأیید کنید. این اتصال جای ورود امن وردپرس را نمی‌گیرد.</p>';
