@@ -58,7 +58,7 @@ class Bale_Order_Notifier_Queue {
     /**
      * افزودن پیام ناموفق به صف
      */
-    public static function enqueue( $platform, $method, $params, $order_id = 0, $message_type = '' ) {
+    public static function enqueue( $platform, $method, $params, $order_id = 0, $message_type = '', $status = 'pending' ) {
         if ( $platform !== 'bale' ) return false;
         global $wpdb;
         return false !== $wpdb->insert( self::table_name(), [
@@ -69,7 +69,7 @@ class Bale_Order_Notifier_Queue {
             'payload'      => wp_json_encode( $params ),
             'attempts'     => 0,
             'next_attempt' => current_time( 'mysql' ),
-            'status'       => 'pending',
+            'status'       => $status === 'uncertain' ? 'uncertain' : 'pending',
             'created_at'   => current_time( 'mysql' ),
         ] );
     }
@@ -82,6 +82,7 @@ class Bale_Order_Notifier_Queue {
         if (!bon_get_option('customer_notifications_enabled',true) || !is_array($params) || empty($item->order_id)) return false;
         $order=wc_get_order($item->order_id);
         if (!$order || !Bale_Order_Notifier_Customer_Store::owns_order($item->order_id,$item->platform,$params['chat_id']??'')) return false;
+        if ($item->message_type==='tracking' && isset($params['_bon_tracking_signature']) && !hash_equals(Bale_Order_Notifier_Tracking::signature($order),(string)$params['_bon_tracking_signature'])) return false;
         if ($item->message_type==='payment_reminder' && (!bon_get_option('payment_reminder_enabled',false) || !$order->needs_payment())) return false;
         return true;
     }
@@ -183,6 +184,10 @@ class Bale_Order_Notifier_Queue {
             } else {
                 $attempts = (int) $item->attempts + 1;
                 $wpdb->update( $table, [ 'last_error' => method_exists($api, 'get_last_error') ? $api->get_last_error() : 'ارسال ناموفق' ], [ 'id' => $item->id ] );
+                if (method_exists($api,'delivery_uncertain') && $api->delivery_uncertain()) {
+                    $wpdb->update($table,['attempts'=>$attempts],['id'=>$item->id,'status'=>'uncertain']);
+                    continue;
+                }
                 if ( $attempts >= self::MAX_ATTEMPTS ) {
                     $wpdb->update( $table, [ 'attempts' => $attempts, 'status' => 'dead-letter' ], [ 'id' => $item->id ] );
                     Bale_Order_Notifier_Logger::log( 'error', "پیام صف (#{$item->id}) پس از {$attempts} تلاش ناموفق، بایگانی شد." );
