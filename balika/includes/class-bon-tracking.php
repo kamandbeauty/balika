@@ -87,6 +87,10 @@ class Bale_Order_Notifier_Tracking {
         }
     }
 
+    public static function signature($order) {
+        return hash('sha256', wp_json_encode([$order->get_meta('_bon_tracking_code'), $order->get_meta('_bon_courier_name'), $order->get_meta('_bon_tracking_url')]));
+    }
+
     public static function notify( $order ) {
         if ( ! bon_get_option('customer_notifications_enabled', true) || ! in_array('bale', bon_get_enabled_platforms(), true) ) {
             return ['state' => 'disabled', 'message' => 'کد ذخیره شد؛ ارسال به مشتری یا اتصال بله غیرفعال است.'];
@@ -96,13 +100,13 @@ class Bale_Order_Notifier_Tracking {
         $text = Bale_Order_Notifier_Customer_Hooks::instance()->build_customer_message('template_customer_tracking', $order);
         $ok = true;
         $added = 0;
-        $signature = hash('sha256', wp_json_encode([$order->get_meta('_bon_tracking_code'), $order->get_meta('_bon_courier_name'), $order->get_meta('_bon_tracking_url')]));
+        $signature = self::signature($order);
         $stored = $order->get_meta('_bon_tracking_enqueued');
         $enqueued = is_array($stored) ? $stored : [];
         foreach ( $links as $link ) {
             $recipient = 'bale:' . $link['chat_id'];
             if (isset($enqueued[$recipient]) && hash_equals($enqueued[$recipient], $signature)) continue;
-            if (Bale_Order_Notifier_Queue::enqueue('bale', 'sendMessage', ['chat_id' => $link['chat_id'], 'text' => $text], $order->get_id(), 'tracking')) {
+            if (Bale_Order_Notifier_Queue::enqueue('bale', 'sendMessage', ['chat_id' => $link['chat_id'], 'text' => $text, '_bon_tracking_signature' => $signature], $order->get_id(), 'tracking')) {
                 $enqueued[$recipient] = $signature;
                 $order->update_meta_data('_bon_tracking_enqueued', $enqueued);
                 $order->save_meta_data();
